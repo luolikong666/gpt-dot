@@ -2,10 +2,6 @@
 /work/
 /outputs/
 
-# 旧版本成品只在 Release 页面提供下载，不进仓库历史
-/releases/gpt小龙娘1.0.exe
-/releases/gpt小龙娘1.1.exe
-
 # 系统文件
 Thumbs.db
 desktop.ini
