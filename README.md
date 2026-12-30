@@ -2,7 +2,7 @@
 
 霜铃（程序名 gpt小龙娘）是一个 Windows 桌面小挂件。她会跟着敲键节奏打字，空闲时眨眼、喝可可、伸懒腰，久未互动会自己睡着。打得够快，她会自己戴上墨镜，进入**狂暴模式**。
 
-**[下载 1.2 可执行文件](releases/gpt小龙娘1.2.exe)**　·　[三版眼嘴对比](assets/face-1.2.png)　·　[六组新增动作](assets/idle-1.2.gif)　·　[按键反馈示例](assets/preview-keys.gif)　·　[狂暴模式示例](assets/glasses-1.2.gif)
+**[下载 1.2 可执行文件](releases/gpt小龙娘1.2.exe)**　·　[旧版本 1.0 / 1.1](https://github.com/luolikong666/gpt-dot/releases/tag/v1.2.0)　·　[三版眼嘴对比](assets/face-1.2.png)　·　[六组新增动作](assets/idle-1.2.gif)　·　[按键反馈示例](assets/preview-keys.gif)　·　[狂暴模式示例](assets/glasses-1.2.gif)
 
 升级前请先从系统托盘退出旧版。各版共用原有的单实例标识，同时运行会唤回已打开的版本。1.2 的托盘提示中会显示「霜铃 1.2」。
 
