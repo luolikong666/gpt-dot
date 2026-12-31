@@ -80,3 +80,4 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build.ps1 -Revie
 [MIT](LICENSE)
 
 角色和动画使用本项目原有画稿。待机轮换参考了 [dsh-pet 的自播选择](https://github.com/PC2005-cloud/dsh-pet/blob/a02a498ca4384c5f71c5aac7039b62c5222c1b8e/dsh-pet/src/client/pet/animation/next-animation.ts) 和 [候选动作排重](https://github.com/PC2005-cloud/dsh-pet/blob/a02a498ca4384c5f71c5aac7039b62c5222c1b8e/dsh-pet/src/shared/pickers.ts) 的思路。所有新增动作都由本地 WPF 场景绘制。
+①标注与 OpenAI 及任何游戏公司无关、角色与素材均为原创；②致谢 dsh-pet（MIT）
