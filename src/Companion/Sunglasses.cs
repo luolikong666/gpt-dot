@@ -6,27 +6,46 @@ using System.Windows.Media;
 
 internal sealed partial class Scene
 {
-	private const int EntryRate = 91;
+	private const int EntryRate = 158;
 	private const int SustainRate = 75;
-	private const int GoldEntryRate = 180;
+	private const int GoldEntryRate = 360;
 	private const int GoldSustainRate = 150;
 	private const double ExitFade = 0.18;
+	private const double GoldFade = 0.4;
+	private static readonly long HalfWindow = 2 * Stopwatch.Frequency;
 
-	// Both tiers see the same physical strokes. Each owns its short-lived timestamps
-	// so a demotion never restarts the regular combo or reuses the fast sequence.
-	private readonly PaceTier arcadePace = new PaceTier(EntryRate, 3, SustainRate, 3);
-	private readonly PaceTier goldPace = new PaceTier(GoldEntryRate, 6, GoldSustainRate, 5);
+	private readonly ArcadePace arcadePace = new ArcadePace();
+	private readonly GoldPace goldPace = new GoldPace();
 
 	private bool ArcadeActive => Time < arcadePace.Until;
 	private bool GoldActive => ArcadeActive && Time < goldPace.Until;
-	private double GoldMix => GoldActive ? Ramp(Time - goldPace.Start, 0, 0.24)
-		* Ramp(goldPace.Until - Time, 0, ExitFade) : 0;
+	// Keep the colour mix separate from the final fade. A full stop should
+	// fade directly to the original face without briefly revealing the glasses.
+	private double GoldMix => GoldActive ? Ramp(Time - goldPace.Start, 0, GoldFade)
+		* Ramp(goldPace.Until - Time, 0, GoldFade) : 0;
+	private double GoldOpacity => GoldMix * ArcadeMix;
 
-	private sealed class PaceTier
+	private static bool CanEnter(Queue<long> samples, long ticks, int rate, int perHalf)
 	{
-		private static readonly long WindowTicks = 2 * Stopwatch.Frequency;
-		private readonly int entryRate, perHalf, keepCount;
-		private readonly long keepTicks;
+		while (samples.Count > 0 && ticks - samples.Peek() >= 2 * HalfWindow)
+			samples.Dequeue();
+		int intervals = samples.Count - 1;
+		if (intervals < 6 || samples.Count < 2 * perHalf) return false;
+		long elapsed = ticks - samples.Peek();
+		if (elapsed * rate > intervals * 60L * Stopwatch.Frequency) return false;
+		int earlier = 0;
+		foreach (long time in samples)
+		{
+			if (ticks - time < HalfWindow) break;
+			earlier++;
+		}
+		return earlier >= perHalf && samples.Count - earlier >= perHalf;
+	}
+
+	private sealed class ArcadePace
+	{
+		private const int KeepCount = 3;
+		private static readonly long KeepTicks = 60L * KeepCount * Stopwatch.Frequency / SustainRate;
 		private readonly Queue<long> samples = new Queue<long>(24);
 		private long previousTick, keepThrough;
 
@@ -34,14 +53,6 @@ internal sealed partial class Scene
 		internal double Until { get; private set; }
 		internal double Last { get; private set; }
 		internal int Combo { get; private set; }
-
-		internal PaceTier(int entryRate, int perHalf, int keepRate, int keepCount)
-		{
-			this.entryRate = entryRate;
-			this.perHalf = perHalf;
-			this.keepCount = keepCount;
-			keepTicks = 60L * keepCount * Stopwatch.Frequency / keepRate;
-		}
 
 		internal void Clear()
 		{
@@ -62,27 +73,10 @@ internal sealed partial class Scene
 			if (samples.Count > 0 && now - Last >= 4) Clear();
 		}
 
-		private bool CanEnter(long ticks)
+		// Only strokes that actually count towards the current combo can earn gold.
+		internal bool Record(long ticks, double now)
 		{
-			while (samples.Count > 0 && ticks - samples.Peek() >= 2 * WindowTicks)
-				samples.Dequeue();
-			// Measure at least six intervals, then check both disjoint two-second halves.
-			int intervals = samples.Count - 1;
-			if (intervals < 6 || samples.Count < 2 * perHalf) return false;
-			long elapsed = ticks - samples.Peek();
-			if (elapsed * entryRate > intervals * 60L * Stopwatch.Frequency) return false;
-			int earlier = 0;
-			foreach (long time in samples)
-			{
-				if (ticks - time < WindowTicks) break;
-				earlier++;
-			}
-			return earlier >= perHalf && samples.Count - earlier >= perHalf;
-		}
-
-		internal void Record(long ticks, double now)
-		{
-			if (samples.Count > 0 && ticks <= previousTick) return;
+			if (samples.Count > 0 && ticks <= previousTick) return false;
 			if (keepThrough != 0 && ticks > keepThrough)
 			{
 				samples.Clear();
@@ -93,15 +87,87 @@ internal sealed partial class Scene
 			samples.Enqueue(ticks);
 			if (keepThrough == 0)
 			{
-				if (!CanEnter(ticks)) return;
+				if (!CanEnter(samples, ticks, EntryRate, 3)) return false;
 				Start = now;
 				Combo = Math.Min(samples.Count, 999);
 			}
 			else Combo = Math.Min(Combo + 1, 999);
 
-			while (samples.Count > keepCount) samples.Dequeue();
-			keepThrough = samples.Peek() + keepTicks;
+			while (samples.Count > KeepCount) samples.Dequeue();
+			keepThrough = samples.Peek() + KeepTicks;
 			Until = now + (keepThrough - ticks) / (double)Stopwatch.Frequency + ExitFade;
+			return true;
+		}
+	}
+
+	private sealed class GoldPace
+	{
+		private const int EntryPerHalf = GoldEntryRate * 2 / 60;
+		private const int SustainIntervals = 5; // two seconds at 150/min
+		private const int GraceIntervals = 3;   // one more second, rounded up
+		private const int HistorySize = SustainIntervals + GraceIntervals;
+		private static readonly long MinGlassesTicks = 3 * Stopwatch.Frequency;
+		private static readonly long GraceTicks = Stopwatch.Frequency;
+		private readonly Queue<long> samples = new Queue<long>(32);
+		private long lastEntryTick, slowSince;
+
+		internal double Start { get; private set; }
+		internal double Until { get; private set; }
+
+		internal void Clear()
+		{
+			samples.Clear();
+			Start = Until = 0;
+			lastEntryTick = slowSince = 0;
+		}
+
+		internal void Record(long ticks, double now)
+		{
+			if (double.IsPositiveInfinity(Until))
+			{
+				if (SlowedDown(ticks))
+				{
+					// Finish the demotion before building a fresh fast sequence.
+					Until = now + GoldFade;
+					samples.Clear();
+					return;
+				}
+				samples.Dequeue();
+				samples.Enqueue(ticks);
+				return;
+			}
+			if (now < Until) return;
+			// Two bursts separated by a long pause are not a sustained sprint.
+			if (samples.Count > 0 && ticks - lastEntryTick > GraceTicks) samples.Clear();
+			lastEntryTick = ticks;
+			samples.Enqueue(ticks);
+			if (!CanEnter(samples, ticks, GoldEntryRate, EntryPerHalf)
+				|| ticks - samples.Peek() < MinGlassesTicks) return;
+			Start = now;
+			// A full stop is handled by the ordinary combo's clock. Only continued
+			// slower typing should bring the glasses back.
+			Until = double.PositiveInfinity;
+			slowSince = 0;
+			while (samples.Count > HistorySize) samples.Dequeue();
+		}
+
+		private bool SlowedDown(long ticks)
+		{
+			// A slow five-interval reading starts a grace period. Keep it only while
+			// that stroke is in the recent history. Check overlapping spans so one
+			// fast key in an alternating rhythm cannot reset the grace every time.
+			if (slowSince < samples.Peek()) slowSince = 0;
+			bool consistentlySlow = true;
+			int intervals = samples.Count;
+			foreach (long start in samples)
+			{
+				if (intervals < GraceIntervals) break;
+				bool slow = (ticks - start) * GoldSustainRate > intervals * 60L * Stopwatch.Frequency;
+				if (slow && intervals == SustainIntervals && slowSince == 0) slowSince = ticks;
+				consistentlySlow &= slow;
+				intervals--;
+			}
+			return consistentlySlow && slowSince != 0 && ticks - slowSince >= GraceTicks;
 		}
 	}
 
@@ -113,15 +179,15 @@ internal sealed partial class Scene
 
 	private void AdvancePace(double now)
 	{
+		if (arcadePace.Combo > 0 && now >= arcadePace.Until) goldPace.Clear();
 		arcadePace.Advance(now);
-		goldPace.Advance(now);
 	}
 
 	internal void RecordStroke(long ticks, double now)
 	{
 		if (paused) return;
-		arcadePace.Record(ticks, now);
-		goldPace.Record(ticks, now);
+		if (arcadePace.Combo > 0 && now >= arcadePace.Until) goldPace.Clear();
+		if (arcadePace.Record(ticks, now)) goldPace.Record(ticks, now);
 	}
 
 	// The two lens contours share a clip. Bake the fixed artwork and decorative glyphs

@@ -67,7 +67,7 @@ internal sealed partial class Scene
 
 	private void EyeLight(DrawingContext d, int side)
 	{
-		d.PushOpacity(GoldMix);
+		d.PushOpacity(GoldOpacity);
 		d.PushOpacityMask(GoldenLight.Openings[side]);
 		d.DrawRectangle(GoldenLight.Cores[side], null, FaceArt.Bounds[side].Bounds);
 		d.Pop();
@@ -80,7 +80,7 @@ internal sealed partial class Scene
 		double x = (side == 0 ? 710 : 820) + 0.25 * dx;
 		double y = (side == 0 ? 290 : 260) + 0.25 * dy + 8 * (1 - open);
 		At(d, x, y, -15.5);
-		d.PushOpacity(GoldMix * Ease(open));
+		d.PushOpacity(GoldOpacity * Ease(open));
 		d.PushTransform(new ScaleTransform(1, 0.42 + 0.58 * open));
 		DrawRadiance(d, side == 0 ? 0.95 : 1.05, side == 0 ? -1 : 1);
 		d.Pop();
@@ -116,7 +116,7 @@ internal sealed partial class Scene
 	{
 		double fit = radius / 55;
 		d.PushTransform(new ScaleTransform(fit, fit));
-		d.PushOpacity(GoldMix);
+		d.PushOpacity(GoldOpacity);
 		// The cloud's eyes are close together. Lay down both halos before the cores
 		// so the amber edge of one halo cannot dim the other eye.
 		foreach (Point eye in GoldenLight.CloudCentres)

@@ -121,21 +121,26 @@ internal static class Review12
 			double At(int i)
 			{
 				if (!top) return 0.12 + Math.Min(i, 10) * 0.36 + Math.Max(i - 10, 0);
-				if (i <= 8) return 0.12 + i * 0.37;
-				if (i <= 20) return 3.08 + (i - 8) * 0.21;
-				return 5.6 + (i - 20) * 0.5;
+				// Fast typing, one brief hesitation, then continued slower typing.
+				if (i <= 50) return 0.12 + i * 0.15;
+				if (i <= 59) return 8.58 + (i - 51) * 0.15;
+				return 9.78 + (i - 59) * 0.5;
 			}
 			int next = 0;
-			Set(scene, "nextBlink", top ? 6.12 : 2.4);
+			Set(scene, "nextBlink", top ? 7.12 : 2.4);
 			for (int i = 0; i < frames; i++)
 			{
-				double t = frames == 1 ? (top ? 5.54 : 3.55) : (top ? 9.6 : 8.0) * i / (frames - 1);
-				while (next < sample.Length && At(next) <= t)
+				double t = frames == 1 ? (top ? 7.52 : 3.55) : (top ? 14.4 : 8.0) * i / (frames - 1);
+				while (At(next) <= t)
 				{
 					double at = At(next);
 					Call(scene, "RecordStroke", (long)Math.Round(at * Stopwatch.Frequency), at);
 					if (hidden) Call(scene, "Tap", at);
-					else Call(scene, "PlayKey", at, (int)char.ToUpperInvariant(sample[next]), sample[next].ToString());
+					else
+					{
+						char key = sample[next % sample.Length];
+						Call(scene, "PlayKey", at, (int)char.ToUpperInvariant(key), key.ToString());
+					}
 					Step(scene, at);
 					next++;
 				}
@@ -432,8 +437,8 @@ internal static class Review12
 
 	private static bool InArcade(FrameworkElement scene) => (bool)Get(scene, "ArcadeActive");
 
-	private static int Samples(FrameworkElement scene) =>
-		((System.Collections.ICollection)Get(scene, "arcadePace.samples")).Count;
+	private static int Samples(FrameworkElement scene, string tier = "arcadePace") =>
+		((System.Collections.ICollection)Get(scene, tier + ".samples")).Count;
 
 	private static void CheckPace()
 	{
@@ -443,7 +448,7 @@ internal static class Review12
 		Check(!InArcade(scene), "One short burst triggered");
 		for (int i = 1; i <= 20; i++) Step(scene, 1.25 + i * 0.2);
 		Check(!InArcade(scene) && Samples(scene) == 0, "Stale burst");
-		foreach (int rate in new[] { 60, 75, 89, 90 })
+		foreach (int rate in new[] { 60, 75, 91, 120, 150, 157 })
 		{
 			scene = Create(336);
 			for (int i = 0; i < 60; i++)
@@ -461,21 +466,21 @@ internal static class Review12
 			for (int i = 0; i < 7 - first; i++) Stroke(scene, 11 * second / 4 + i * second / 8);
 			Check(!InArcade(scene), "Uneven halves " + first);
 		}
-		// Six intervals at exactly 91/min, and one tick too long on the last interval.
-		long Tick(int i) => i * 60L * second / 91;
+		// Eight intervals at exactly 158/min, and one tick too long on the last interval.
+		long Tick(int i) => i * 60L * second / 158;
 		scene = Create(336);
-		for (int i = 0; i < 7; i++) Stroke(scene, Tick(i) + (i == 6 ? 1 : 0));
-		Check(!InArcade(scene), "Slower than 91/min by one tick");
+		for (int i = 0; i < 9; i++) Stroke(scene, Tick(i) + (i == 8 ? 1 : 0));
+		Check(!InArcade(scene), "Slower than 158/min by one tick");
 		scene = Create(336);
-		for (int i = 0; i < 7; i++)
+		for (int i = 0; i < 9; i++)
 		{
 			Stroke(scene, Tick(i));
-			Check(InArcade(scene) == (i == 6), "Entry at 91/min");
+			Check(InArcade(scene) == (i == 8), "Entry at 158/min");
 		}
 
 		// Exactly three in 2.4 seconds may maintain the mode without a fade or re-entry.
 		double start = (double)Get(scene, "arcadePace.Start");
-		long last = Tick(6);
+		long last = Tick(8);
 		long sustainStep = 4 * second / 5;
 		for (int i = 1; i <= 30; i++)
 		{
@@ -527,7 +532,7 @@ internal static class Review12
 		}
 		Check(!InArcade(scene) && Samples(scene) == 0, "Manual actions counted");
 		Check(!Enum.IsDefined(gestureType, "Glasses") && !Enum.IsDefined(gestureType, "Gold"), "Typing effect exposed as gesture");
-		Console.WriteLine("PASS short bursts, 90/min off, 91/min entry, 75/min sustain, 74/min exit, re-entry and manual actions");
+		Console.WriteLine("PASS short bursts, 157/min off, 158/min entry, 75/min sustain, 74/min exit, re-entry and manual actions");
 	}
 
 	private static void CheckSilentTyping()
@@ -560,13 +565,14 @@ internal static class Review12
 		}));
 		var input = type.GetMethod("Input", Members);
 		void Key(int code, int flags) => input.Invoke(sensor, new object[] { code, 0, flags });
-		for (int i = 0; i < 14; i++)
+		const int strokes = 50;
+		for (int i = 0; i < strokes; i++)
 		{
-			time = 0.25 * i;
+			time = i * 0.125;
 			Key(65, 0);
 			Key(65, 1);
 		}
-		Check(counted == 14 && beats == 14 && Golden(scene), "Raw display-off route failed");
+		Check(counted == strokes && beats == strokes && Golden(scene), "Raw display-off route failed");
 		Step(scene, time + 0.2);
 		Check((int)Get(scene, "PopCount") == 0 && (double)Call(scene, "CloudBeat") > 0.5,
 			"Hidden input lost contact or generated a popup");
@@ -575,27 +581,27 @@ internal static class Review12
 		for (int i = 0; i < 8; i++) Key(67, 0);
 		Key(67, 1);
 		Key(17, 1);
-		Check(counted == 14 && beats == 23, "Shortcut or repeat incremented speed / dropped hand feedback");
+		Check(counted == strokes && beats == strokes + 9, "Shortcut or repeat incremented speed / dropped hand feedback");
 
 		// Unconfirmed target, rhythm-only fallback and toggling popups midway.
 		foreach (bool reduced in new[] { false, true })
 		foreach (string mode in new[] { "unknown", "rhythm", "toggle" })
 		{
 			scene = Create(336, reduced);
-			for (int i = 0; i < 14; i++)
+			for (int i = 0; i < strokes; i++)
 			{
-				time = i * 0.25;
-				Call(scene, "RecordStroke", i * Stopwatch.Frequency / 4, time);
-				if (mode == "toggle" && i == 7) showKeys.SetValue(scene, false, null);
+				time = i * 0.125;
+				Call(scene, "RecordStroke", i * Stopwatch.Frequency / 8, time);
+				if (mode == "toggle" && i == 32) showKeys.SetValue(scene, false, null);
 				if (mode == "unknown" || mode == "rhythm") Call(scene, "ClearKeys");
 				if (mode == "unknown") Call(scene, "PlayKey", time, 65, null);
-				else if (mode == "toggle" && i < 7) Call(scene, "PlayKey", time, 65, "a");
+				else if (mode == "toggle" && i < 32) Call(scene, "PlayKey", time, 65, "a");
 				else Call(scene, "Tap", time);
 				Step(scene, time);
 			}
 			RenderAt(scene, time + 0.2);
 			var contacts = (System.Collections.ICollection)Get(scene, "contacts");
-			Check(Golden(scene) && (int)Get(scene, "arcadePace.Combo") == 14 && (int)Get(scene, "PopCount") == 0, mode);
+			Check(Golden(scene) && (int)Get(scene, "arcadePace.Combo") == strokes && (int)Get(scene, "PopCount") == 0, mode);
 			Check(contacts.Count > 0 && ((double)Call(scene, "CloudBeat") > 0) == !reduced, mode + " contact");
 			showKeys.SetValue(scene, true, null);
 			Check(Golden(scene), "Display switch ended gold");
@@ -652,8 +658,8 @@ internal static class Review12
 		foreach (bool reduced in new[] { false, true })
 		{
 			var scene = Create(width, reduced);
-			for (int i = 0; i < 13; i++) Stroke(scene, i * 2 * Stopwatch.Frequency / 5);
-			Check((int)Get(scene, "arcadePace.Combo") == 13 && !Golden(scene), "Regular combo");
+			for (int i = 0; i < 16; i++) Stroke(scene, i * 8 * Stopwatch.Frequency / 25);
+			Check((int)Get(scene, "arcadePace.Combo") == 16 && !Golden(scene), "Regular combo");
 			// Reset only the finger animation, leaving a longer interval for reduced motion.
 			Call(scene, "ClearKeys");
 			var first = RenderAt(scene, 4.90);
@@ -691,14 +697,14 @@ internal static class Review12
 		foreach (bool reduced in new[] { false, true })
 		{
 			var scene = Create(width, reduced);
-			for (int i = 0; i < 16; i++)
+			for (int i = 0; i < 49; i++)
 			{
-				double now = i * 0.2;
-				Call(scene, "RecordStroke", i * Stopwatch.Frequency / 5, now);
+				double now = i * 0.125;
+				Call(scene, "RecordStroke", i * Stopwatch.Frequency / 8, now);
 				Call(scene, "PlayKey", now, 65, "a");
 				Step(scene, now);
 			}
-			var active = Region(RenderAt(scene, 3.2), 42, 127, 170, 120);
+			var active = Region(RenderAt(scene, 6.2), 42, 127, 170, 120);
 			var center = (Point)Call(scene, "CloudPosition");
 			var local = new Point((center.X - 360) * width / 800, (center.Y + 44) * width / 800);
 			Check(Call(scene, "Spot", local).ToString() == "Cloud", "Moving cloud hit test");
@@ -706,7 +712,7 @@ internal static class Review12
 			Check(reduced ? beat == 0 : beat > 0.5, "Cloud landing response");
 			var property = sceneType.GetProperty("CloudEnabled", Members);
 			property.SetValue(scene, false, null);
-			var hidden = Region(RenderAt(scene, 3.2), 42, 127, 170, 120);
+			var hidden = Region(RenderAt(scene, 6.2), 42, 127, 170, 120);
 			int red = 0, blue = 0, residual = 0;
 			for (int i = 0; i < active.Length; i += 4)
 			{
@@ -717,7 +723,7 @@ internal static class Review12
 			Check(red > 4 && blue > 4 && residual == 0, "Cloud headset or hidden particles " + width + "/" + reduced);
 			Check(Golden(scene) && Call(scene, "Spot", local).ToString() != "Cloud", "Hidden cloud affects gold");
 			property.SetValue(scene, true, null);
-			Step(scene, 5.35);
+			Step(scene, 8.5);
 			Check(!InArcade(scene) && (double)Call(scene, "CloudBeat") == 0, "Cloud did not settle");
 		}
 		Console.WriteLine("PASS cloud pads, key contact, moving hit test, hide and return, 6 sizes x 2 modes");
@@ -728,54 +734,158 @@ internal static class Review12
 	private static void CheckGoldPace()
 	{
 		long f = Stopwatch.Frequency;
+		foreach (int rate in new[] { 158, 180, 240, 300, 359 })
+		{
+			var regular = Create(336);
+			for (int i = 0; i < 100; i++)
+			{
+				Stroke(regular, i * 60L * f / rate);
+				Check(!Golden(regular), "Unexpected gold at " + rate);
+			}
+			Check(InArcade(regular), "Missing glasses at " + rate);
+		}
+
+		// Even a very fast start must leave three seconds for the glasses.
 		var scene = Create(336);
-		for (int i = 0; i < 80; i++)
+		for (int i = 0; i <= 102; i++)
 		{
-			Stroke(scene, i * 60L * f / 179);
-			Check(!Golden(scene), "179/min entered gold");
+			Stroke(scene, i * f / 20);
+			Check(Golden(scene) == (i == 102), "Early gold after burst at " + i);
 		}
-		Check(InArcade(scene), "179/min should be regular arcade");
+		Check((double)Get(scene, "goldPace.Start") - (double)Get(scene, "arcadePace.Start") >= 2.999999,
+			"Glasses were cut short");
+
+		// A sprint confined to the last half of the window cannot earn gold.
 		scene = Create(336);
-		for (int i = 0; i < 12; i++)
+		for (int i = 0; i <= 24; i++) Stroke(scene, i * f / 3);
+		for (int i = 1; i <= 38; i++) Stroke(scene, 8 * f + i * f / 20);
+		Check(InArcade(scene) && !Golden(scene), "One-sided sprint entered gold");
+
+		// Two short bursts far apart may fill both halves but are not sustained input.
+		scene = Create(336);
+		for (int i = 0; i <= 24; i++) Stroke(scene, i * f / 3);
+		for (int i = 1; i <= 14; i++) Stroke(scene, 8 * f + 8 * i * f / 100);
+		for (int i = 0; i < 15; i++) Stroke(scene, (1055 + i * 8) * f / 100);
+		Check(!Golden(scene) && (int)Get(scene, "arcadePace.Combo") == 54, "Separated bursts entered gold");
+
+		// Exactly 360/min from the start. Only strokes after entry to regular count.
+		scene = Create(336);
+		long last = 0;
+		for (int i = 0; i < 48; i++)
 		{
-			Stroke(scene, i * f / 3);
-			Check(Golden(scene) == (i == 11), "Gold entry at exactly 180/min");
+			last = i * f / 6;
+			Stroke(scene, last);
+			if (Golden(scene)) break;
 		}
+		Check(Golden(scene) && last >= 6 * f && last < 7 * f, "Gold entry at 360/min");
 		double entry = (double)Get(scene, "goldPace.Start");
-		double regular = (double)Get(scene, "arcadePace.Start");
-		long last = 11 * f / 3;
+		double start = (double)Get(scene, "arcadePace.Start");
+		Step(scene, entry + 0.2);
+		Check(Math.Abs((double)Get(scene, "GoldMix") - 0.5) < 0.001, "Gold fade-in");
 		for (int i = 0; i < 30; i++)
 		{
 			last += 2 * f / 5;
-			Step(scene, (last - 1) / (double)f);
-			Check((double)Get(scene, "GoldMix") > 0.999, "Gold flicker at 150/min");
 			Stroke(scene, last);
-			Check(Golden(scene) && (double)Get(scene, "goldPace.Start") == entry, "Drop at 150/min");
+			Check(Golden(scene) && (double)Get(scene, "goldPace.Start") == entry
+				&& (double)Get(scene, "GoldMix") > 0.999, "Drop at 150/min");
 		}
-		for (int i = 0; i < 10; i++)
+
+		// Pauses and small variations around the sustain speed must not restart the effect.
+		for (int i = 0; i < 30; i++)
+		{
+			last += i == 0 ? f : i < 10 ? 2 * f / 5 : (i % 2 == 0 ? 43 : 37) * f / 100;
+			Stroke(scene, last);
+			Check((double)Get(scene, "GoldMix") > 0.999 && (double)Get(scene, "goldPace.Start") == entry,
+				"Gold flicker after brief hesitation at " + i);
+		}
+		int combo = (int)Get(scene, "arcadePace.Combo");
+		for (int i = 0; i < 12; i++)
 		{
 			last += 60L * f / 149;
 			Stroke(scene, last);
+			if (i < 3) Check((double)Get(scene, "GoldMix") > 0.999, "No slowdown grace");
 		}
 		Check(!Golden(scene) && InArcade(scene), "149/min did not demote");
-		Check((int)Get(scene, "arcadePace.Combo") == 52 && (double)Get(scene, "arcadePace.Start") == regular,
+		Check((int)Get(scene, "arcadePace.Combo") == combo + 12 && (double)Get(scene, "arcadePace.Start") == start,
 			"Demotion interrupted the combo");
-		for (int i = 0; i < 36; i++)
+		double demotedAt = (double)Get(scene, "goldPace.Until");
+		for (int i = 0; i < 70; i++)
 		{
-			last += f / 5;
+			last += f / 10;
 			Stroke(scene, last);
+			if (last / (double)f < demotedAt + 3) Check(!Golden(scene), "Immediate gold re-entry");
 		}
 		Check(Golden(scene), "Could not re-enter gold");
-		Step(scene, last / (double)f + 1.45);
-		Check(!Golden(scene) && InArcade(scene), "Missing intermediate tier on stop");
-		Step(scene, last / (double)f + 2.6);
-		Check(!Golden(scene) && !InArcade(scene), "Still active after stop");
-		for (int i = 0; i < 40; i++) Stroke(scene, last + 3 * f + i * f / 8);
+		double end = (double)Get(scene, "arcadePace.Until");
+		Step(scene, end - 0.09);
+		Check(Golden(scene) && (double)Get(scene, "GoldMix") > 0.999
+			&& Math.Abs((double)Get(scene, "GoldOpacity") - 0.5) < 0.001, "Glasses flashed back on stop");
+		Step(scene, end + 0.01);
+		Check(!Golden(scene) && !InArcade(scene) && Samples(scene, "goldPace") == 0, "Still active after stop");
+		for (int i = 0; i < 58; i++) Stroke(scene, last + 3 * f + i * f / 8);
 		Check(Golden(scene), "No gold before pause");
 		Call(scene, "Pause", true);
 		Call(scene, "Pause", false);
-		Check(!Golden(scene) && !InArcade(scene) && (int)Get(scene, "goldPace.Combo") == 0, "Gold after pause");
-		Console.WriteLine("PASS 179 regular, 180 gold, 150 sustain, 149 demote, combo continuity, re-entry, stop, pause");
+		Check(!Golden(scene) && !InArcade(scene) && Samples(scene, "goldPace") == 0, "Gold after pause");
+		Console.WriteLine("PASS 359 regular, 360 gold, 3s glasses, 150 sustain, pause tolerance, 149 demotion, re-entry, direct stop");
+	}
+
+	private static void CheckChangingPace()
+	{
+		long f = Stopwatch.Frequency;
+		// Alternating intervals can straddle 150/min on every other stroke.
+		void Replay(bool sustain, params int[] intervals)
+		{
+			var scene = Create(336);
+			for (int i = 0; i <= 64; i++) Stroke(scene, i * f / 8);
+			Check(Golden(scene), "Missing initial gold");
+			long ticks = 8 * f;
+			int drops = 0;
+			bool active = true;
+			for (int i = 0; i < 60; i++)
+			{
+				ticks += intervals[i % intervals.Length] * f / 1000;
+				Stroke(scene, ticks);
+				Check(InArcade(scene), "Lost regular combo during alternating input");
+				if (active && !Golden(scene)) drops++;
+				active = Golden(scene);
+				if (sustain) Check((double)Get(scene, "GoldMix") > 0.999, "Interrupted sustain");
+			}
+			Check(active == sustain && drops == (sustain ? 0 : 1), "Wrong mode for " + string.Join(",", intervals));
+		}
+		Replay(true, 430, 370);
+		Replay(true, 200, 200, 200, 1000);
+		Replay(true, 200, 550);
+		Replay(false, 430, 380);
+		Replay(false, 300, 550);
+		Replay(false, 300, 300, 610);
+		Replay(false, 275, 275, 275, 850);
+
+		// With normal frame updates, the last few frames go straight from gold to idle.
+		foreach (bool reduced in new[] { false, true })
+		{
+			var stopped = Create(336, reduced);
+			for (int i = 0; i <= 64; i++) Stroke(stopped, i * f / 8);
+			double previous = 1;
+			for (int i = 0; i <= 150; i++)
+			{
+				Step(stopped, 8 + i / 50.0);
+				double intensity = (double)Get(stopped, "GoldOpacity");
+				Check(intensity <= previous && (!InArcade(stopped) || (double)Get(stopped, "GoldMix") == 1),
+					"Flash during final fade");
+				previous = intensity;
+			}
+			Check(previous == 0 && !InArcade(stopped), "Stop did not settle");
+		}
+
+		// A long gap must also reset gold when no animation frame arrived in between.
+		var idle = Create(336);
+		for (int i = 0; i <= 64; i++) Stroke(idle, i * f / 8);
+		Stroke(idle, 12 * f);
+		Check(!Golden(idle) && Samples(idle, "goldPace") == 0 && Samples(idle) == 1, "Gap reused stale samples");
+		for (int i = 1; i <= 32; i++) Stroke(idle, 12 * f + i * f / 8);
+		Check(InArcade(idle) && !Golden(idle), "No fresh glasses period");
+		Console.WriteLine("PASS uneven typing around 150/min, short rests, one demotion only, gap without frames");
 	}
 
 	private static int WarmPixels(byte[] pixels, bool white)
@@ -799,14 +909,14 @@ internal static class Review12
 			var scene = Create(width, reduced);
 			sceneType.GetProperty("ShowKeys", Members).SetValue(scene, false, null);
 			Set(scene, "nextBlink", 100.0);
-			for (int i = 0; i < 24; i++)
+			for (int i = 0; i < 53; i++)
 			{
 				double at = i * 0.15;
 				Call(scene, "RecordStroke", i * 3 * f / 20, at);
 				Call(scene, "Tap", at);
 				Step(scene, at);
 			}
-			var active = RenderAt(scene, 3.65);
+			var active = RenderAt(scene, 8.0);
 			Check(Golden(scene) && (double)Get(scene, "GoldMix") > 0.999 && (int)Get(scene, "PopCount") == 0,
 				"Gold without popups " + width);
 			var center = (Point)Call(scene, "CloudPosition");
@@ -818,10 +928,10 @@ internal static class Review12
 				Check(WarmPixels(eye, true) * 4 > eye.Length / 2, "Eye core " + width);
 			var board = Region(active, 231, 554, 273, 69);
 			Check(WarmPixels(board, false) > board.Length / 90, "Golden keyboard " + width);
-			Set(scene, "blink", 3.57);
-			var shut = Region(RenderAt(scene, 3.65), 310, 258, 194, 124);
+			Set(scene, "blink", 7.92);
+			var shut = Region(RenderAt(scene, 8.0), 310, 258, 194, 124);
 			Call(scene, "ClearPace");
-			var plain = Region(RenderAt(scene, 3.65), 310, 258, 194, 124);
+			var plain = Region(RenderAt(scene, 8.0), 310, 258, 194, 124);
 			for (int i = 0; i < shut.Length; i++)
 				Check(shut[i] == plain[i], "Residual glow on closed lids " + width);
 		}
@@ -833,6 +943,7 @@ internal static class Review12
 		CheckFilter();
 		CheckPace();
 		CheckGoldPace();
+		CheckChangingPace();
 		CheckGoldArt();
 		CheckSilentTyping();
 		CheckCloudFeedback();

@@ -13,6 +13,7 @@ LILAC = "#f6f3fa"
 DARK = "#412e55"
 MID = "#766780"
 ACCENT = "#8151ac"
+GOLD_FRAMES = 361
 ACTIONS = [
     ("Listen", "歪头听", 2650),
     ("Glance", "左右张望", 3200),
@@ -28,12 +29,14 @@ def render():
         subprocess.run([str(QA / "Review12.exe"), str(ROOT / "releases" / f"gpt小龙娘{version}.exe"),
                         str(QA / output), str(width), str(frames), names], check=True)
 
-    for v, folder in (("1.0", "old10"), ("1.1", "old11"), ("1.2", "compare12")):
-        capture(v, folder, 1600, 1, "Open,Blink,Wink,Sleep,Tap,Yawn")
+    # Historical builds are optional. Keep the existing comparison if either is missing.
+    if all((ROOT / "releases" / f"gpt小龙娘{v}.exe").is_file() for v in ("1.0", "1.1")):
+        for v, folder in (("1.0", "old10"), ("1.1", "old11"), ("1.2", "compare12")):
+            capture(v, folder, 1600, 1, "Open,Blink,Wink,Sleep,Tap,Yawn")
     capture("1.2", "stage", 520, 52, ",".join(k for k, _, _ in ACTIONS))
     capture("1.2", "blinkseq", 1280, 19, "Blink,Wink")
     capture("1.2", "glasses", 1000, 201, "Glasses")
-    capture("1.2", "gold", 1000, 241, "Gold")
+    capture("1.2", "gold", 1000, GOLD_FRAMES, "Gold")
     capture("1.2", "typing-modes", 1000, 1, "Glasses,NoPop,Gold,GoldNoPop")
 
 
@@ -162,13 +165,14 @@ def typing_preview():
         for row, key in enumerate((normal, gold)):
             img = png("typing-modes", key).resize((462, 416), Image.Resampling.LANCZOS)
             sheet.paste(img, (x, 53 + row * 424), img)
-    sheet.save(ASSETS / "typing-1.2.png", optimize=True)
+    sheet.crop((0, 0, 964, 455)).save(ASSETS / "typing-sunglasses.png", optimize=True)
+    sheet.save(QA / "typing-1.2.png", optimize=True)
     # Keep a full-colour still, independent of the GIF palette.
-    png("typing-modes", "Gold").save(ASSETS / "gold-1.2.png", optimize=True)
+    png("typing-modes", "Gold").save(QA / "gold-1.2.png", optimize=True)
 
 
 def combo_preview(gold=False):
-    action, count, title = ("Gold", 241, "特级彩蛋") if gold else ("Glasses", 201, "像素连击")
+    action, count, title = ("Gold", GOLD_FRAMES, "特级彩蛋") if gold else ("Glasses", 201, "像素连击")
     folder = action.lower()
     sheet = Image.new("RGB", (876, 444), LILAC)
     label(sheet, (24, 29), f"霜铃 1.2   /   {title}", 22)
@@ -177,9 +181,22 @@ def combo_preview(gold=False):
         img = frame(folder, action, i)
         view = sheet.copy()
         if gold:
-            phase = "持续打字" if i < 77 else "继续加速" if i < 109 else "特级彩蛋  ·  180 次/分触发"
-            if i > 140:
-                phase = "放慢速度，继续打字" if i < 190 else "回到普通狂暴"
+            # Seconds match the simulated strokes in Review12.Render.
+            t = i * 0.04
+            if t < 2.52:
+                phase = "持续快打"
+            elif t < 6.27:
+                phase = "戴上墨镜，继续快打"
+            elif t < 7.64:
+                phase = "特级彩蛋  ·  360 次/分触发"
+            elif t < 8.58:
+                phase = "短暂停顿，保持金光"
+            elif t < 9.8:
+                phase = "恢复快打"
+            elif t < 13.18:
+                phase = "放慢速度，继续打字"
+            else:
+                phase = "回到普通狂暴"
         else:
             phase = "持续快打" if i < 93 else "放慢速度，继续打字"
         label(view, (854, 29), phase, 18, ACCENT, True, "rm")
@@ -198,13 +215,16 @@ def combo_preview(gold=False):
         frames.append(view)
     highlights = ((255, 254, 250), (255, 253, 246), (255, 252, 242), (255, 250, 238),
                   (255, 248, 232), (255, 245, 223), (255, 241, 210), (255, 234, 188)) if gold else ()
-    gif(f"{folder}-1.2.gif", frames, [40] * (count - 1) + [400], (444, 65, 845, 415), highlights)
+    # The README only shows the regular tier. Keep the bonus preview in the local QA folder.
+    output = (QA if gold else ASSETS) / f"{folder}-1.2.gif"
+    gif(output, frames, [40] * (count - 1) + [400], (444, 65, 845, 415), highlights)
 
 
 if __name__ == "__main__":
     if "--reuse" not in sys.argv:
         render()
-    comparison()
+    if all((QA / folder / "Open.png").is_file() for folder in ("old10", "old11", "compare12")):
+        comparison()
     blink_preview()
     idle_preview()
     combo_preview()
